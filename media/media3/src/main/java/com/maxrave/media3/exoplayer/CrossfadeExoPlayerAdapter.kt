@@ -487,6 +487,11 @@ internal class CrossfadeExoPlayerAdapter(
     private var retryVideoId: String? = null
     private val maxRetryCount = 2
 
+    // Network errors (Wi-Fi/mobile handover, tunnel, DNS blip) need waiting, not a fresh URL.
+    // Retried with backoff so a short outage does not leave the player stuck in ERROR.
+    private var networkRetryCount = 0
+    private val networkRetryDelaysMs = longArrayOf(2_000L, 5_000L, 10_000L, 20_000L, 30_000L)
+
     // ========== AutoMix Metadata Cache ==========
     // videoId -> audio analysis data from Tidal (populated externally when 320kbps stream is fetched)
     private val audioMetaCache = ConcurrentHashMap<String, SongAudioMeta>()
@@ -1980,6 +1985,7 @@ internal class CrossfadeExoPlayerAdapter(
                             if (dur > 0) cachedDuration = dur
                             // Reset retry counter on successful playback
                             retryCount = 0
+                            networkRetryCount = 0
                             retryVideoId = null
                         }
 
@@ -2047,6 +2053,39 @@ internal class CrossfadeExoPlayerAdapter(
                             "Cache disappeared mid-read for $currentVideoId — the resolver had served it " +
                                 "as a fully cached bare media id. Retrying to resolve a real URL.",
                         )
+                    }
+                    if (error.isNetworkError() && currentVideoId != null) {
+                        if (retryVideoId != currentVideoId) {
+                            retryVideoId = currentVideoId
+                            retryCount = 0
+                            networkRetryCount = 0
+                        }
+                        if (networkRetryCount < networkRetryDelaysMs.size) {
+                            val waitMs = networkRetryDelaysMs[networkRetryCount++]
+                            val failedIndex = localCurrentMediaItemIndex
+                            val resumePositionMs = cachedPosition.coerceAtLeast(0L)
+                            val shouldPlay = player.playWhenReady
+                            Logger.w(
+                                TAG,
+                                "Network error (attempt $networkRetryCount/${networkRetryDelaysMs.size}) for $currentVideoId: " +
+                                    "${error.errorCodeName}; retrying in ${waitMs}ms",
+                            )
+                            coroutineScope.launch {
+                                try {
+                                    delay(waitMs)
+                                    // The user skipped to another track while we were waiting: leave it alone.
+                                    if (playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId != currentVideoId) return@launch
+                                    precachedPlayers.remove(currentVideoId)?.player?.release()
+                                    loadAndPlayTrackInternal(failedIndex, resumePositionMs, shouldPlay = shouldPlay)
+                                } catch (e: Exception) {
+                                    if (e is CancellationException) throw e
+                                    Logger.e(TAG, "Network retry failed: ${e.message}", e)
+                                    propagatePlayerError(error)
+                                }
+                            }
+                            return
+                        }
+                        Logger.e(TAG, "Network retries exhausted for $currentVideoId")
                     }
                     if (isRetryableSourceError && currentVideoId != null) {
                         // Reset retry count if this is a different track
@@ -3463,6 +3502,12 @@ internal class CrossfadeExoPlayerAdapter(
         errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
             errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
             errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+
+    /** Transient connectivity failures: the stream URL is still good, the network just dropped (#2429). */
+    private fun PlaybackException.isNetworkError(): Boolean =
+        errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+            errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
 
     private fun clearPrecacheExceptCurrentInternal() {
         Logger.d(TAG, "Clearing precache")
