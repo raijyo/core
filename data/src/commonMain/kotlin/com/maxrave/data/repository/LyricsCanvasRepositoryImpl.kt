@@ -56,6 +56,8 @@ import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
+private const val COMMUNITY_LYRICS_WRITES_DISABLED = true
+
 internal class LyricsCanvasRepositoryImpl(
     private val localDataSource: LocalDataSource,
     private val youTube: YouTube,
@@ -722,6 +724,11 @@ internal class LyricsCanvasRepositoryImpl(
         upvote: Boolean,
     ): Flow<Resource<String>> =
         flow {
+            // Fork: nothing is sent to the SimpMusic Lyrics community database (no uploads, votes or deletes).
+            if (COMMUNITY_LYRICS_WRITES_DISABLED) {
+                emit(Resource.Error<String>("Disabled in this build"))
+                return@flow
+            }
             simpMusicLyrics
                 .voteLyrics(lyricsId, upvote)
                 .onSuccess {
@@ -738,6 +745,11 @@ internal class LyricsCanvasRepositoryImpl(
         upvote: Boolean,
     ): Flow<Resource<String>> =
         flow {
+            // Fork: nothing is sent to the SimpMusic Lyrics community database (no uploads, votes or deletes).
+            if (COMMUNITY_LYRICS_WRITES_DISABLED) {
+                emit(Resource.Error<String>("Disabled in this build"))
+                return@flow
+            }
             simpMusicLyrics
                 .voteTranslatedLyrics(translatedLyricsId, upvote)
                 .onSuccess {
@@ -769,6 +781,11 @@ internal class LyricsCanvasRepositoryImpl(
         contributorEmail: String,
     ): Flow<Resource<String>> =
         flow {
+            // Fork: nothing is sent to the SimpMusic Lyrics community database (no uploads, votes or deletes).
+            if (COMMUNITY_LYRICS_WRITES_DISABLED) {
+                emit(Resource.Error<String>("Disabled in this build"))
+                return@flow
+            }
             simpMusicLyrics
                 .deleteLyrics(lyricsId, contributorEmail)
                 .onSuccess { emit(Resource.Success(it.id)) }
@@ -783,6 +800,11 @@ internal class LyricsCanvasRepositoryImpl(
         contributorEmail: String,
     ): Flow<Resource<String>> =
         flow {
+            // Fork: nothing is sent to the SimpMusic Lyrics community database (no uploads, votes or deletes).
+            if (COMMUNITY_LYRICS_WRITES_DISABLED) {
+                emit(Resource.Error<String>("Disabled in this build"))
+                return@flow
+            }
             simpMusicLyrics
                 .deleteTranslatedLyrics(translatedLyricsId, contributorEmail)
                 .onSuccess { emit(Resource.Success(it.id)) }
@@ -799,6 +821,11 @@ internal class LyricsCanvasRepositoryImpl(
         lyrics: Lyrics,
     ): Flow<Resource<String>> =
         flow {
+            // Fork: nothing is sent to the SimpMusic Lyrics community database (no uploads, votes or deletes).
+            if (COMMUNITY_LYRICS_WRITES_DISABLED) {
+                emit(Resource.Error<String>("Disabled in this build"))
+                return@flow
+            }
             if (lyrics.lines.isNullOrEmpty()) {
                 emit(
                     Resource.Error<String>("Lyrics are empty"),
@@ -851,6 +878,11 @@ internal class LyricsCanvasRepositoryImpl(
         language: String,
     ): Flow<Resource<String>> =
         flow {
+            // Fork: nothing is sent to the SimpMusic Lyrics community database (no uploads, votes or deletes).
+            if (COMMUNITY_LYRICS_WRITES_DISABLED) {
+                emit(Resource.Error<String>("Disabled in this build"))
+                return@flow
+            }
             val syncedLyrics = translatedLyrics.toSyncedLrcString()
             if (translatedLyrics.lines.isNullOrEmpty() || syncedLyrics == null || language.length != 2) {
                 emit(

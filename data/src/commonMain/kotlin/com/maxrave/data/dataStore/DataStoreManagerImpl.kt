@@ -399,7 +399,7 @@ internal class DataStoreManagerImpl(
 
     override val sendBackToGoogle =
         settingsDataStore.data.map { preferences ->
-            preferences[SEND_BACK_TO_GOOGLE] ?: FALSE
+            FALSE // Fork: always off, whatever is stored (SEND_BACK_TO_GOOGLE)
         }
 
     override suspend fun setSendBackToGoogle(send: Boolean) {
@@ -1598,7 +1598,7 @@ internal class DataStoreManagerImpl(
 
     override val helpBuildLyricsDatabase: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[HELP_BUILD_LYRICS_DATABASE] ?: FALSE
+            FALSE // Fork: always off, whatever is stored (HELP_BUILD_LYRICS_DATABASE)
         }
 
     override suspend fun setHelpBuildLyricsDatabase(help: Boolean) {
@@ -1816,7 +1816,7 @@ internal class DataStoreManagerImpl(
 
     override val blogNotificationEnabled: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[BLOG_NOTIFICATION_ENABLED] ?: TRUE
+            FALSE // Fork: blog notifications always off
         }
 
     override suspend fun setBlogNotificationEnabled(enabled: Boolean) {
