@@ -719,7 +719,7 @@ class Ytmusic {
         }
 
     suspend fun checkForGithubReleaseUpdate() =
-        httpClient.get("https://api.github.com/repos/maxrave-dev/SimpMusic/releases/latest") {
+        httpClient.get("https://api.github.com/repos/raijyo/SimpMusic/releases/latest" // Fork: own releases) {
             contentType(ContentType.Application.Json)
         }
 
