@@ -58,4 +58,4 @@ jobs:
             echo "Conflicting files:"
             sed 's/^/- /' conflicts.txt
           } > body.md
-          gh issue create --repo "${{ github.repository }}" --title "Upstream core sync needs a manual merge" --body-file body.md
+          gh issue create --repo "${{ github.repository }}" --title "Upstream core sync needs a manual merge" --body-file body.md || echo "Issues are off for this repository; the failed run itself is the notice."
