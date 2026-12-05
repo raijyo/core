@@ -1,0 +1,61 @@
+# Raijyo Music: weekly merge of upstream SimpMusic core into this fork's working branch.
+#
+# Lives on the default branch only because scheduled workflows run from there; the branch it updates is
+# fix/network-retry, the one raijyo/SimpMusic points its `core` submodule at. It merges exactly the core
+# commit that upstream SimpMusic's dev branch pins, so the app repo's own sync (an hour later) finds it.
+name: Sync upstream core
+
+on:
+  schedule:
+    # Sunday 03:13 JST
+    - cron: '13 18 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  BRANCH: fix/network-retry
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+
+      - name: Merge the core commit upstream SimpMusic pins
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth=1 https://github.com/maxrave-dev/SimpMusic.git dev
+          pin=$(git rev-parse FETCH_HEAD:core)
+          echo "Upstream SimpMusic dev pins core at $pin"
+          git fetch https://github.com/maxrave-dev/core.git "$pin"
+          if git merge-base --is-ancestor "$pin" HEAD; then
+            echo "Already up to date."
+            exit 0
+          fi
+          if ! git merge --no-edit -m "Merge upstream core $pin" "$pin"; then
+            git diff --name-only --diff-filter=U > conflicts.txt
+            echo "pin=$pin" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          git push origin "HEAD:${BRANCH}"
+
+      - name: Report a conflict
+        if: failure() && steps.merge.outputs.pin != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Upstream core \`${{ steps.merge.outputs.pin }}\` could not be merged into \`${BRANCH}\` automatically."
+            echo
+            echo "Conflicting files:"
+            sed 's/^/- /' conflicts.txt
+          } > body.md
+          gh issue create --repo "${{ github.repository }}" --title "Upstream core sync needs a manual merge" --body-file body.md
