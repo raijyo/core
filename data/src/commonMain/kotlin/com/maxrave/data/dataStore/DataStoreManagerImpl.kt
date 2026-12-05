@@ -807,7 +807,7 @@ internal class DataStoreManagerImpl(
 
     override val spotifyLyrics: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[SPOTIFY_LYRICS] ?: FALSE
+            FALSE // Fork: Spotify removed (SPOTIFY_LYRICS)
         }
 
     override suspend fun setSpotifyLyrics(spotifyLyrics: Boolean) {
@@ -826,7 +826,7 @@ internal class DataStoreManagerImpl(
 
     override val spotifyCanvas: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[SPOTIFY_CANVAS] ?: FALSE
+            FALSE // Fork: Spotify removed (SPOTIFY_CANVAS)
         }
 
     override suspend fun setSpotifyCanvas(spotifyCanvas: Boolean) {
@@ -845,7 +845,7 @@ internal class DataStoreManagerImpl(
 
     override val amAnimatedArtwork: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[AM_ANIMATED_ARTWORK] ?: FALSE
+            FALSE // Fork: animated artwork removed (AM_ANIMATED_ARTWORK)
         }
 
     override suspend fun setAMAnimatedArtwork(enabled: Boolean) {
@@ -1030,7 +1030,7 @@ internal class DataStoreManagerImpl(
 
     override val romanizationLanguages =
         settingsDataStore.data.map { preferences ->
-            preferences[ROMANIZATION_LANGUAGES] ?: ""
+            "" // Fork: romanization removed (ROMANIZATION_LANGUAGES)
         }
 
     override suspend fun setRomanizationLanguages(languages: String) {
@@ -1056,7 +1056,7 @@ internal class DataStoreManagerImpl(
 
     override val usingProxy =
         settingsDataStore.data.map { preferences ->
-            preferences[USING_PROXY] ?: FALSE
+            FALSE // Fork: proxy removed (USING_PROXY)
         }
 
     override suspend fun setUsingProxy(usingProxy: Boolean) {
@@ -1747,7 +1747,7 @@ internal class DataStoreManagerImpl(
 
     override val richPresenceEnabled: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[RICH_PRESENCE] ?: FALSE
+            FALSE // Fork: Discord removed (RICH_PRESENCE)
         }
 
     override suspend fun setRichPresenceEnabled(enabled: Boolean) {
