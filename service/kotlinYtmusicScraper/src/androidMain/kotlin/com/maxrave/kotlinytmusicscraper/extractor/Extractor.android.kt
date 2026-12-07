@@ -2,6 +2,7 @@ package com.maxrave.kotlinytmusicscraper.extractor
 
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
+import com.maxrave.domain.data.player.AgeRestrictedRegistry
 import com.maxrave.kotlinytmusicscraper.models.SongItem
 import com.maxrave.kotlinytmusicscraper.models.response.DownloadProgress
 import com.maxrave.logger.Logger
@@ -48,7 +49,11 @@ actual class Extractor {
         // throws, and the getter is package-private so its state cannot be read from here. Setting
         // it again turns "disabled forever" into "skipped for one track".
         YoutubeApiDecoder.setLocalDecoder(faradayDecoder)
+        AgeRestrictedRegistry.record(videoId, false)
         pipePipeStreams(videoId, LOCAL_TIER)?.let { return it }
+        // YouTube's age gate answers every tier the same way, since none of them sends the
+        // session; asking the other two only adds seconds of silence before the track is skipped.
+        if (AgeRestrictedRegistry.isAgeRestricted(videoId)) return emptyList()
 
         // Tier 2 — same extractor with no local decoder at all, so every challenge is solved at
         // api.pipepipe.dev. This is the tier a 403 from tier 1 must reach.
@@ -135,6 +140,7 @@ actual class Extractor {
             return pipeResult
         } catch (e: Throwable) {
             Logger.w(TAG, "PipePipe[$tier] extractor failed for $videoId: ${e.message}")
+            if (AgeRestrictedRegistry.isAgeGateMessage(e.message)) AgeRestrictedRegistry.record(videoId, true)
             return null
         }
     }
@@ -153,6 +159,7 @@ actual class Extractor {
                 }
         }.onFailure {
             Logger.w(TAG, "BravePipe extractor failed for $videoId: ${it.message}")
+            if (AgeRestrictedRegistry.isAgeGateMessage(it.message)) AgeRestrictedRegistry.record(videoId, true)
         }.getOrElse { emptyList() }
 
     actual fun mergeAudioVideoDownload(filePath: String): DownloadProgress {

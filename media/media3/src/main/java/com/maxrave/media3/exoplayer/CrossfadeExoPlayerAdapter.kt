@@ -50,6 +50,7 @@ import com.maxrave.media3.audio.EightDAudioProcessor
 import com.maxrave.media3.audio.EqualizerAudioProcessor
 import com.maxrave.media3.audio.EqualizerCurve
 import com.maxrave.media3.audio.SleepFadeAudioProcessor
+import com.maxrave.media3.service.mediasourcefactory.isAgeRestricted
 import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
@@ -2043,6 +2044,23 @@ internal class CrossfadeExoPlayerAdapter(
                             precachedPlayers.remove(currentVideoId)?.player?.release()
                             loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0L, shouldPlay = true)
                         }
+                        return
+                    }
+                    // YouTube's age gate refused every extractor. Retrying cannot change that, so
+                    // the track is skipped instead of retried for minutes in silence.
+                    if (error.isAgeRestricted() && currentVideoId != null) {
+                        if (hasNextMediaItem()) {
+                            Logger.w(TAG, "$currentVideoId is age-restricted; skipping to the next track")
+                            coroutineScope.launch {
+                                // The user moved on by themselves meanwhile: leave it alone.
+                                if (playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId != currentVideoId) return@launch
+                                precachedPlayers.remove(currentVideoId)?.player?.release()
+                                seekToNext()
+                            }
+                            return
+                        }
+                        Logger.w(TAG, "$currentVideoId is age-restricted and is the last track")
+                        propagatePlayerError(error)
                         return
                     }
                     if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) {
