@@ -280,14 +280,6 @@ class Ytmusic {
 
     fun getLiveHlsUrl(videoId: String): String? = extractor.liveHlsUrl(videoId)
 
-    fun cipherPlayerInfo(): Pair<String, Int>? = extractor.cipherPlayerInfo()
-
-    fun cipherDecode(
-        playerId: String,
-        signatures: List<String>,
-        nParameters: List<String>,
-    ): Pair<Map<String, String>, Map<String, String>> = extractor.cipherDecode(playerId, signatures, nParameters)
-
     fun mergeAudioVideoDownload(filePath: String): DownloadProgress = extractor.mergeAudioVideoDownload(filePath)
 
     fun saveAudioWithThumbnail(

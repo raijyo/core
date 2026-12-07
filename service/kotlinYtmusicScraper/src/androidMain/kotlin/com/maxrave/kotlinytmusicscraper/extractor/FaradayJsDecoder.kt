@@ -95,20 +95,6 @@ internal class FaradayJsDecoder : YoutubeJavaScriptDecoder {
         return YoutubeApiDecoder.BatchDecodeResult(result.signatures, result.nParameters)
     }
 
-    /**
-     * The current player id and its signature timestamp, for callers outside PipePipe — the
-     * logged-in fallback in [com.maxrave.kotlinytmusicscraper.YouTube] needs both to request a
-     * player response whose ciphers this engine can then solve.
-     */
-    fun currentPlayerInfo(): FaradayCipherEngine.PlayerInfo? = runBlocking { engine.playerInfo() }
-
-    /** Solve challenges directly. Unsolved values are absent; the caller decides what to keep. */
-    fun decodeDirect(
-        playerId: String,
-        signatures: List<String>,
-        nParameters: List<String>,
-    ): FaradayCipherEngine.DecodeResult = runBlocking { engine.decode(playerId, signatures, nParameters) }
-
     /** Discard the cached player table and solver after the CDN rejected a URL we deciphered. */
     fun invalidate() = runBlocking { engine.invalidate() }
 

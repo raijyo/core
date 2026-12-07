@@ -65,23 +65,6 @@ actual class Extractor {
         return braveStreams(videoId)
     }
 
-    actual fun cipherPlayerInfo(): Pair<String, Int>? =
-        runCatching { faradayDecoder.currentPlayerInfo() }
-            .onFailure { Logger.w(TAG, "cipher player info failed: ${it.message}") }
-            .getOrNull()
-            ?.let { it.playerId to it.signatureTimestamp }
-
-    actual fun cipherDecode(
-        playerId: String,
-        signatures: List<String>,
-        nParameters: List<String>,
-    ): Pair<Map<String, String>, Map<String, String>> =
-        runCatching { faradayDecoder.decodeDirect(playerId, signatures, nParameters) }
-            .onFailure { Logger.w(TAG, "cipher decode failed: ${it.message}") }
-            .getOrNull()
-            ?.let { it.signatures to it.nParameters }
-            ?: (emptyMap<String, String>() to emptyMap())
-
     actual fun liveHlsUrl(videoId: String): String? {
         // The same three tiers as newPipePlayer, in the same order and for the same reasons.
         YoutubeApiDecoder.setLocalDecoder(faradayDecoder)
