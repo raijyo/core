@@ -1450,6 +1450,8 @@ class YouTube {
         videoId: String,
         tempRes: PlayerResponse,
         preferredAudioLanguage: String? = null,
+        playlistId: String? = null,
+        cpn: String? = null,
     ): PlayerResponse? {
         val listUrlSig = mutableListOf<String>()
         var decodedSigResponse: PlayerResponse?
@@ -1460,7 +1462,11 @@ class YouTube {
         } else {
             sigResponse = tempRes
         }
-        val streamsList = ytMusic.getNewPipePlayer(videoId).orderByAudioTrack(preferredAudioLanguage)
+        val streamsList =
+            ytMusic
+                .getNewPipePlayer(videoId)
+                .ifEmpty { loggedInPlayerStreams(videoId, playlistId, cpn) }
+                .orderByAudioTrack(preferredAudioLanguage)
         if (streamsList.isEmpty()) return null
 
         decodedSigResponse =
@@ -1551,6 +1557,101 @@ class YouTube {
             Logger.d(TAG, "YouTube NewPipe No URL Found")
             return null
         }
+    }
+
+    /**
+     * Last resort when every extractor came back empty: decipher a player response requested WITH
+     * the user's session.
+     *
+     * PipePipe and BravePipe always extract anonymously, so an age-restricted video fails in all
+     * three tiers ("cannot be watched anonymously" / LOGIN_REQUIRED) even though the signed-in
+     * account is allowed to play it — WEB_REMIX with the cookie answers OK for the very same id.
+     * That response only carries ciphered URLs, so they are solved here with the on-device engine.
+     *
+     * A fresh request is made instead of reusing the first one because that one was sent with an
+     * approximate signature timestamp; the ciphers can only be solved against the player whose
+     * timestamp was sent. Only runs when signed in, and only after the extractors gave nothing.
+     */
+    private suspend fun loggedInPlayerStreams(
+        videoId: String,
+        playlistId: String?,
+        cpn: String?,
+    ): List<Pair<Int, String>> {
+        if (ytMusic.cookie.isNullOrEmpty()) return emptyList()
+        return runCatching {
+            val (playerId, signatureTimestamp) =
+                ytMusic.cipherPlayerInfo() ?: run {
+                    Logger.w(TAG, "Logged-in fallback: no cipher player info for $videoId")
+                    return emptyList()
+                }
+            val response =
+                ytMusic
+                    .player(WEB_REMIX, videoId, playlistId, cpn, signatureTimestamp = signatureTimestamp)
+                    .body<PlayerResponse>()
+            if (response.playabilityStatus.status != "OK") {
+                Logger.w(
+                    TAG,
+                    "Logged-in fallback: player ${response.playabilityStatus.status} " +
+                        "(${response.playabilityStatus.reason}) for $videoId",
+                )
+                return emptyList()
+            }
+            val streamingData = response.streamingData ?: return emptyList()
+
+            // Each format is either a plain url (only `n` to solve) or a signatureCipher
+            // (`s` + `sp` + url, and the url's own `n`).
+            data class Pending(
+                val itag: Int,
+                val url: URLBuilder,
+                val signature: String?,
+                val signatureParam: String,
+            )
+            val pending =
+                (streamingData.formats.orEmpty() + streamingData.adaptiveFormats).mapNotNull { format ->
+                    val cipher = format.signatureCipher
+                    if (!cipher.isNullOrEmpty()) {
+                        val params = parseQueryString(cipher)
+                        val url = params["url"] ?: return@mapNotNull null
+                        Pending(format.itag, URLBuilder(url), params["s"], params["sp"] ?: "signature")
+                    } else {
+                        format.url?.let { Pending(format.itag, URLBuilder(it), null, "signature") }
+                    }
+                }
+            if (pending.isEmpty()) {
+                Logger.w(TAG, "Logged-in fallback: no formats with a URL or cipher for $videoId")
+                return emptyList()
+            }
+
+            val (signatures, nParameters) =
+                ytMusic.cipherDecode(
+                    playerId,
+                    pending.mapNotNull { it.signature },
+                    pending.mapNotNull { it.url.parameters["n"] },
+                )
+            val streams =
+                pending.mapNotNull { item ->
+                    if (item.signature != null) {
+                        val solved = signatures[item.signature] ?: return@mapNotNull null
+                        item.url.parameters[item.signatureParam] = solved
+                    }
+                    item.url.parameters["n"]?.let { n ->
+                        // An unsolved n is throttled to a crawl rather than refused, so it is
+                        // dropped instead of shipped.
+                        val solved = nParameters[n] ?: return@mapNotNull null
+                        item.url.parameters["n"] = solved
+                    }
+                    item.itag to item.url.buildString()
+                }
+            Logger.d(
+                TAG,
+                "Logged-in fallback for $videoId: ${streams.size} of ${pending.size} formats deciphered " +
+                    "(itags=${streams.map { it.first }})",
+            )
+            if (streams.isNotEmpty()) ExtractSource.record(videoId, "WEB_REMIX · logged in")
+            streams
+        }.onFailure {
+            Logger.w(TAG, "Logged-in fallback failed for $videoId: ${it.message}")
+        }.getOrDefault(emptyList())
     }
 
     fun isManifestUrl(url: String): Boolean = url.contains(".m3u8") || url.contains(".mpd") || url.contains("manifest")
@@ -1718,7 +1819,7 @@ class YouTube {
                 return@runCatching Triple(cpn, tempRes.asLiveStream(liveHlsUrl), MediaType.Video)
             }
 
-            val response = newPipePlayer(videoId, tempRes, preferredAudioLanguage)
+            val response = newPipePlayer(videoId, tempRes, preferredAudioLanguage, playlistId, cpn)
             if (response != null) {
                 decodedSigResponse = response
                 Logger.d(TAG, "YouTube Player found URL")

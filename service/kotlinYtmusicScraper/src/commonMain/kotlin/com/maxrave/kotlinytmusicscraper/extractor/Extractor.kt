@@ -26,4 +26,21 @@ expect class Extractor() {
      * live stream never carries, so a perfectly good live extraction looked like a failed one.
      */
     fun liveHlsUrl(videoId: String): String?
+
+    /**
+     * The player id and signature timestamp the on-device cipher engine is working with, or null
+     * when it has none. Used by the logged-in fallback, which requests its own player response and
+     * must send the timestamp that matches the player whose ciphers it will solve.
+     */
+    fun cipherPlayerInfo(): Pair<String, Int>?
+
+    /**
+     * Solve signature and `n` challenges on the device. Returns (signatures, nParameters), each
+     * mapping a challenge to its answer; anything unsolved is simply absent.
+     */
+    fun cipherDecode(
+        playerId: String,
+        signatures: List<String>,
+        nParameters: List<String>,
+    ): Pair<Map<String, String>, Map<String, String>>
 }

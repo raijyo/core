@@ -13,6 +13,14 @@ actual class Extractor {
 
     actual fun liveHlsUrl(videoId: String): String? = null
 
+    actual fun cipherPlayerInfo(): Pair<String, Int>? = null
+
+    actual fun cipherDecode(
+        playerId: String,
+        signatures: List<String>,
+        nParameters: List<String>,
+    ): Pair<Map<String, String>, Map<String, String>> = emptyMap<String, String>() to emptyMap()
+
     actual fun mergeAudioVideoDownload(filePath: String): DownloadProgress = DownloadProgress.failed("Not supported on iOS")
 
     actual fun saveAudioWithThumbnail(
