@@ -1578,114 +1578,80 @@ class YouTube {
         cpn: String?,
     ): List<Pair<Int, String>> {
         if (ytMusic.cookie.isNullOrEmpty()) return emptyList()
-        val (playerId, signatureTimestamp) =
-            runCatching { ytMusic.cipherPlayerInfo() }.getOrNull() ?: run {
-                Logger.w(TAG, "Logged-in fallback: no cipher player info for $videoId")
+        return runCatching {
+            val (playerId, signatureTimestamp) =
+                ytMusic.cipherPlayerInfo() ?: run {
+                    Logger.w(TAG, "Logged-in fallback: no cipher player info for $videoId")
+                    return emptyList()
+                }
+            val response =
+                ytMusic
+                    .player(WEB_REMIX, videoId, playlistId, cpn, signatureTimestamp = signatureTimestamp)
+                    .body<PlayerResponse>()
+            if (response.playabilityStatus.status != "OK") {
+                Logger.w(
+                    TAG,
+                    "Logged-in fallback: player ${response.playabilityStatus.status} " +
+                        "(${response.playabilityStatus.reason}) for $videoId",
+                )
                 return emptyList()
             }
-        // TV first: WEB_REMIX answers OK for an age-restricted id, but googlevideo refuses its URLs
-        // (403) without a GVS PoToken, which this app does not mint. Each client's URLs are checked
-        // before they are handed on, so a refused set falls through to the next client.
-        for (clientName in listOf("TVHTML5", "WEB_REMIX")) {
+            val streamingData = response.streamingData ?: return emptyList()
+
+            // Each format is either a plain url (only `n` to solve) or a signatureCipher
+            // (`s` + `sp` + url, and the url's own `n`).
+            data class Pending(
+                val itag: Int,
+                val url: URLBuilder,
+                val signature: String?,
+                val signatureParam: String,
+            )
+            val pending =
+                (streamingData.formats.orEmpty() + streamingData.adaptiveFormats).mapNotNull { format ->
+                    val cipher = format.signatureCipher
+                    if (!cipher.isNullOrEmpty()) {
+                        val params = parseQueryString(cipher)
+                        val url = params["url"] ?: return@mapNotNull null
+                        Pending(format.itag, URLBuilder(url), params["s"], params["sp"] ?: "signature")
+                    } else {
+                        format.url?.let { Pending(format.itag, URLBuilder(it), null, "signature") }
+                    }
+                }
+            if (pending.isEmpty()) {
+                Logger.w(TAG, "Logged-in fallback: no formats with a URL or cipher for $videoId")
+                return emptyList()
+            }
+
+            val (signatures, nParameters) =
+                ytMusic.cipherDecode(
+                    playerId,
+                    pending.mapNotNull { it.signature },
+                    pending.mapNotNull { it.url.parameters["n"] },
+                )
             val streams =
-                runCatching {
-                    val response =
-                        if (clientName == "TVHTML5") {
-                            ytMusic.loggedInTvPlayer(videoId, signatureTimestamp)
-                        } else {
-                            ytMusic.player(WEB_REMIX, videoId, playlistId, cpn, signatureTimestamp = signatureTimestamp)
-                        }
-                    decipherLoggedIn(videoId, clientName, playerId, response.body<PlayerResponse>())
+                pending.mapNotNull { item ->
+                    if (item.signature != null) {
+                        val solved = signatures[item.signature] ?: return@mapNotNull null
+                        item.url.parameters[item.signatureParam] = solved
+                    }
+                    item.url.parameters["n"]?.let { n ->
+                        // An unsolved n is throttled to a crawl rather than refused, so it is
+                        // dropped instead of shipped.
+                        val solved = nParameters[n] ?: return@mapNotNull null
+                        item.url.parameters["n"] = solved
+                    }
+                    item.itag to item.url.buildString()
                 }
-                    .onFailure {
-                        Logger.w(TAG, "Logged-in fallback [$clientName] failed for $videoId: ${it::class.simpleName}: ${it.message}")
-                    }.getOrNull()
-                    .orEmpty()
-            if (streams.isEmpty()) continue
-            val probe = streams.firstOrNull { it.first in AUDIO_PROBE_ITAGS }?.second ?: streams.first().second
-            if (is403Url(probe)) {
-                Logger.w(TAG, "Logged-in fallback [$clientName] for $videoId: URL refused by googlevideo")
-                continue
-            }
-            Logger.w(TAG, "Logged-in fallback [$clientName] for $videoId: URL accepted")
-            ExtractSource.record(videoId, "$clientName · logged in")
-            return streams
-        }
-        return emptyList()
-    }
-
-    /**
-     * Solves the ciphers of a logged-in player response. Each format is either a plain url (only `n`
-     * to solve) or a signatureCipher (`s` + `sp` + url, and the url's own `n`).
-     */
-    private fun decipherLoggedIn(
-        videoId: String,
-        clientName: String,
-        playerId: String,
-        response: PlayerResponse,
-    ): List<Pair<Int, String>> {
-        if (response.playabilityStatus.status != "OK") {
-            Logger.w(
+            Logger.d(
                 TAG,
-                "Logged-in fallback [$clientName]: player ${response.playabilityStatus.status} " +
-                    "(${response.playabilityStatus.reason}) for $videoId",
+                "Logged-in fallback for $videoId: ${streams.size} of ${pending.size} formats deciphered " +
+                    "(itags=${streams.map { it.first }})",
             )
-            return emptyList()
-        }
-        val streamingData =
-            response.streamingData ?: run {
-                Logger.w(TAG, "Logged-in fallback [$clientName]: no streamingData for $videoId")
-                return emptyList()
-            }
-
-        data class Pending(
-            val itag: Int,
-            val url: URLBuilder,
-            val signature: String?,
-            val signatureParam: String,
-        )
-        val pending =
-            (streamingData.formats.orEmpty() + streamingData.adaptiveFormats).mapNotNull { format ->
-                val cipher = format.signatureCipher
-                if (!cipher.isNullOrEmpty()) {
-                    val params = parseQueryString(cipher)
-                    val url = params["url"] ?: return@mapNotNull null
-                    Pending(format.itag, URLBuilder(url), params["s"], params["sp"] ?: "signature")
-                } else {
-                    format.url?.let { Pending(format.itag, URLBuilder(it), null, "signature") }
-                }
-            }
-        if (pending.isEmpty()) {
-            Logger.w(TAG, "Logged-in fallback [$clientName]: no formats with a URL or cipher for $videoId")
-            return emptyList()
-        }
-
-        val (signatures, nParameters) =
-            ytMusic.cipherDecode(
-                playerId,
-                pending.mapNotNull { it.signature },
-                pending.mapNotNull { it.url.parameters["n"] },
-            )
-        val streams =
-            pending.mapNotNull { item ->
-                if (item.signature != null) {
-                    val solved = signatures[item.signature] ?: return@mapNotNull null
-                    item.url.parameters[item.signatureParam] = solved
-                }
-                item.url.parameters["n"]?.let { n ->
-                    // An unsolved n is throttled to a crawl rather than refused, so it is
-                    // dropped instead of shipped.
-                    val solved = nParameters[n] ?: return@mapNotNull null
-                    item.url.parameters["n"] = solved
-                }
-                item.itag to item.url.buildString()
-            }
-        Logger.w(
-            TAG,
-            "Logged-in fallback [$clientName] for $videoId: ${streams.size} of ${pending.size} formats deciphered " +
-                "(itags=${streams.map { it.first }})",
-        )
-        return streams
+            if (streams.isNotEmpty()) ExtractSource.record(videoId, "WEB_REMIX · logged in")
+            streams
+        }.onFailure {
+            Logger.w(TAG, "Logged-in fallback failed for $videoId: ${it.message}")
+        }.getOrDefault(emptyList())
     }
 
     fun isManifestUrl(url: String): Boolean = url.contains(".m3u8") || url.contains(".mpd") || url.contains("manifest")
@@ -2617,9 +2583,6 @@ class YouTube {
 
     companion object {
         const val MAX_GET_QUEUE_SIZE = 1000
-
-        /** Audio itags tried first when checking whether googlevideo accepts a fallback URL. */
-        private val AUDIO_PROBE_ITAGS = setOf(251, 250, 249, 140)
 
         // Visitor data is a base64 protobuf: bytes 0x0a 0x0b (field 1, length 11) then an 11-char
         // id. "Cg" is fixed; the third char encodes the top 2 bits of the id's first byte, so it is

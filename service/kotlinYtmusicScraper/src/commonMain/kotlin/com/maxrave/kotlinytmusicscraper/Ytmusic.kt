@@ -432,54 +432,6 @@ class Ytmusic {
             parameter("prettyPrint", false)
         }
 
-    /**
-     * The player request of the logged-in fallback, made as the TV app on www.youtube.com with the
-     * session cookie. Headers follow yt-dlp's generate_api_headers: the SAPISID hashes are taken over
-     * the www.youtube.com origin, and one hash is sent per SAPISID cookie that is present.
-     */
-    suspend fun loggedInTvPlayer(
-        videoId: String,
-        signatureTimestamp: Int,
-    ) = httpClient.post("https://www.youtube.com/youtubei/v1/player") {
-        val client = YouTubeClient.TVHTML5_LOGIN
-        val origin = "https://www.youtube.com"
-        contentType(ContentType.Application.Json)
-        header(HttpHeaders.UserAgent, client.userAgent)
-        header("X-YouTube-Client-Name", "${client.xClientName}")
-        header("X-YouTube-Client-Version", client.clientVersion)
-        header("Origin", origin)
-        header("X-Origin", origin)
-        header("X-Goog-AuthUser", authUser.toString())
-        pageId?.let { header("X-Goog-PageId", it) }
-        visitorData?.let { header("X-Goog-Visitor-Id", it) }
-        cookie?.let { header("Cookie", it) }
-        val timestamp = now().toInstant(TimeZone.currentSystemDefault()).epochSeconds
-        listOf(
-            "SAPISIDHASH" to (cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"]),
-            "SAPISID1PHASH" to cookieMap["__Secure-1PAPISID"],
-            "SAPISID3PHASH" to cookieMap["__Secure-3PAPISID"],
-        ).mapNotNull { (scheme, sid) ->
-            sid?.let { "$scheme ${timestamp}_${sha1("$timestamp $it $origin")}" }
-        }.takeIf { it.isNotEmpty() }
-            ?.let { header(HttpHeaders.Authorization, it.joinToString(" ")) }
-        setBody(
-            PlayerBody(
-                context = client.toContext(locale, visitorData),
-                videoId = videoId,
-                playlistId = null,
-                cpn = null,
-                playbackContext =
-                    PlayerBody.PlaybackContext(
-                        contentPlaybackContext =
-                            PlayerBody.PlaybackContext.ContentPlaybackContext(
-                                signatureTimestamp = signatureTimestamp,
-                            ),
-                    ),
-            ),
-        )
-        parameter("prettyPrint", false)
-    }
-
     suspend fun noLogInPlayer(
         videoId: String,
         cookie: String,
