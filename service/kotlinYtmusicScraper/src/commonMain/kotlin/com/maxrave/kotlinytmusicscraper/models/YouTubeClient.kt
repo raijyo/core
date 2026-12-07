@@ -117,6 +117,20 @@ data class YouTubeClient(
                 userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
             )
 
+        /**
+         * The TV app, signed in — the logged-in fallback for age-restricted videos. Unlike WEB_REMIX,
+         * its stream URLs are not refused for lacking a GVS PoToken. Version and user agent follow
+         * yt-dlp's `tv_downgraded` client (master, 2026-12-07).
+         */
+        val TVHTML5_LOGIN =
+            YouTubeClient(
+                clientName = "TVHTML5",
+                clientVersion = "5.20260707",
+                api_key = "AIzaSyDCU8hByM-4DrUqRUYnGn-3llEO78bcxq8",
+                userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+                xClientName = 7,
+            )
+
         val IOS =
             YouTubeClient(
                 clientName = "IOS",
