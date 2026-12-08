@@ -49,6 +49,7 @@ import com.maxrave.common.Config.PLAYER_CACHE
 import com.maxrave.common.Config.SERVICE_SCOPE
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.data.player.AgeRestrictedRegistry
+import com.maxrave.domain.data.player.UnplayableVideoRegistry
 import com.maxrave.domain.data.player.LiveStreamRegistry
 import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
@@ -74,6 +75,7 @@ import com.maxrave.media3.service.callback.SimpleMediaSessionCallback
 import com.maxrave.media3.service.download.DownloadUtils
 import com.maxrave.media3.service.mediasourcefactory.LiveStreamAwareLoadErrorHandlingPolicy
 import com.maxrave.media3.service.mediasourcefactory.AgeRestrictedVideoException
+import com.maxrave.media3.service.mediasourcefactory.UnplayableVideoException
 import com.maxrave.media3.service.mediasourcefactory.LiveStreamDetectedException
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
 import com.maxrave.media3.service.mediasourcefactory.liveStreamDataSourceFactory
@@ -394,6 +396,8 @@ private fun provideResolvingDataSourceFactory(
             // The extractors were refused by YouTube's age gate: no retry can fix that, so the
             // player skips the track — see AgeRestrictedVideoException.
             if (AgeRestrictedRegistry.isAgeRestricted(videoId)) throw AgeRestrictedVideoException(videoId)
+            // YouTube's player said this video cannot be played: skipped as well — see UnplayableVideoException.
+            if (UnplayableVideoRegistry.isUnplayable(videoId)) throw UnplayableVideoException(videoId)
             Logger.e("Stream", "Failed to resolve stream URL for $mediaId")
             throw java.io.IOException("Failed to resolve stream URL for $mediaId")
         }

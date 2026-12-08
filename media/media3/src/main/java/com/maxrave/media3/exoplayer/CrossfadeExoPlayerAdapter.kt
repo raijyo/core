@@ -51,6 +51,7 @@ import com.maxrave.media3.audio.EqualizerAudioProcessor
 import com.maxrave.media3.audio.EqualizerCurve
 import com.maxrave.media3.audio.SleepFadeAudioProcessor
 import com.maxrave.media3.service.mediasourcefactory.isAgeRestricted
+import com.maxrave.media3.service.mediasourcefactory.isUnplayableVideo
 import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
@@ -2046,11 +2047,18 @@ internal class CrossfadeExoPlayerAdapter(
                         }
                         return
                     }
-                    // YouTube's age gate refused every extractor. Retrying cannot change that, so
-                    // the track is skipped instead of retried for minutes in silence.
-                    if (error.isAgeRestricted() && currentVideoId != null) {
+                    // YouTube's age gate refused every extractor, or YouTube's player answered that the
+                    // video cannot be played. Retrying cannot change either, so the track is skipped
+                    // instead of retried for minutes in silence and then stopping playback.
+                    val skipReason =
+                        when {
+                            error.isAgeRestricted() -> "age-restricted"
+                            error.isUnplayableVideo() -> "unplayable on YouTube"
+                            else -> null
+                        }
+                    if (skipReason != null && currentVideoId != null) {
                         if (hasNextMediaItem()) {
-                            Logger.w(TAG, "$currentVideoId is age-restricted; skipping to the next track")
+                            Logger.w(TAG, "$currentVideoId is $skipReason; skipping to the next track")
                             coroutineScope.launch {
                                 // The user moved on by themselves meanwhile: leave it alone.
                                 if (playlist.getOrNull(localCurrentMediaItemIndex)?.mediaId != currentVideoId) return@launch
@@ -2059,7 +2067,7 @@ internal class CrossfadeExoPlayerAdapter(
                             }
                             return
                         }
-                        Logger.w(TAG, "$currentVideoId is age-restricted and is the last track")
+                        Logger.w(TAG, "$currentVideoId is $skipReason and is the last track")
                         propagatePlayerError(error)
                         return
                     }

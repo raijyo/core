@@ -4,6 +4,7 @@ import com.eygraber.uri.toKmpUri
 import com.maxrave.common.ITAG
 import com.maxrave.domain.data.model.radiobuilder.RadioBuilder
 import com.maxrave.domain.data.model.radiobuilder.RadioSeed
+import com.maxrave.domain.data.player.UnplayableVideoRegistry
 import com.maxrave.kotlinytmusicscraper.YouTube.Companion.DEFAULT_VISITOR_DATA
 import com.maxrave.kotlinytmusicscraper.extension.toListFormat
 import com.maxrave.kotlinytmusicscraper.extractor.ExtractSource
@@ -1463,8 +1464,12 @@ class YouTube {
                 "Player refused $videoId: ${tempRes.playabilityStatus.status} " +
                     "(${tempRes.playabilityStatus.reason}) signedIn=${!ytMusic.cookie.isNullOrEmpty()}",
             )
+            if (UnplayableVideoRegistry.isFinalRefusal(tempRes.playabilityStatus.status)) {
+                UnplayableVideoRegistry.record(videoId, true)
+            }
             return null
         } else {
+            UnplayableVideoRegistry.record(videoId, false)
             sigResponse = tempRes
         }
         val streamsList = ytMusic.getNewPipePlayer(videoId).orderByAudioTrack(preferredAudioLanguage)

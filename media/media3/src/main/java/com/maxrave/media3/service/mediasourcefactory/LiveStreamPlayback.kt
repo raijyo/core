@@ -47,6 +47,19 @@ internal fun Throwable.isAgeRestricted(): Boolean =
     generateSequence(this) { it.cause }.take(8).any { it is AgeRestrictedVideoException }
 
 /**
+ * Thrown by the progressive stream resolver when YouTube's player answered UNPLAYABLE or ERROR for the
+ * video (see [com.maxrave.domain.data.player.UnplayableVideoRegistry]). Like an age-restricted video,
+ * the player skips such a track instead of retrying it.
+ */
+class UnplayableVideoException(
+    val videoId: String,
+) : IOException("$videoId was refused by YouTube's player and cannot be streamed")
+
+/** Whether this error, or anything that led to it, is an [UnplayableVideoException]. */
+internal fun Throwable.isUnplayableVideo(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any { it is UnplayableVideoException }
+
+/**
  * The default retry policy, except that a [LiveStreamDetectedException] is never retried. Retrying
  * cannot succeed — the resolver throws it again at once — and the default backs off for several
  * seconds before giving up, which the listener would sit through in silence before the stream starts.
@@ -54,7 +67,9 @@ internal fun Throwable.isAgeRestricted(): Boolean =
 @UnstableApi
 internal class LiveStreamAwareLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-        if (loadErrorInfo.exception.isLiveStreamDetected() || loadErrorInfo.exception.isAgeRestricted()) {
+        if (loadErrorInfo.exception.isLiveStreamDetected() || loadErrorInfo.exception.isAgeRestricted() ||
+            loadErrorInfo.exception.isUnplayableVideo()
+        ) {
             C.TIME_UNSET
         } else {
             super.getRetryDelayMsFor(loadErrorInfo)
