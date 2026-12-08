@@ -1456,6 +1456,13 @@ class YouTube {
         var sigResponse: PlayerResponse?
         Logger.d(TAG, "YouTube TempRes ${tempRes.playabilityStatus}")
         if (tempRes.playabilityStatus.status != "OK") {
+            // Written to the app log on purpose: without it a refused track only shows up as
+            // "No URL found", and nothing says whether YouTube called it removed, blocked or a bot check.
+            Logger.w(
+                TAG,
+                "Player refused $videoId: ${tempRes.playabilityStatus.status} " +
+                    "(${tempRes.playabilityStatus.reason}) signedIn=${!ytMusic.cookie.isNullOrEmpty()}",
+            )
             return null
         } else {
             sigResponse = tempRes
