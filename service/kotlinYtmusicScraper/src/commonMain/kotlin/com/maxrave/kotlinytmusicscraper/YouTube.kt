@@ -1560,6 +1560,35 @@ class YouTube {
         }
     }
 
+    /**
+     * The YouTube Music web client answers UNPLAYABLE for some uploads that play fine on YouTube
+     * itself (seen on a guitar cover, "動画を再生できません", signed in). Those are not refused
+     * by YouTube as a whole, so the same request is made once more as the YouTube web client, and
+     * its answer is used when it says OK. Any other status from YouTube Music is kept as it is.
+     */
+    private suspend fun playerResponseWithWebFallback(
+        videoId: String,
+        playlistId: String?,
+        cpn: String?,
+        signatureTimestamp: Int,
+    ): PlayerResponse {
+        val musicResponse =
+            ytMusic.player(WEB_REMIX, videoId, playlistId, cpn, signatureTimestamp = signatureTimestamp).body<PlayerResponse>()
+        if (musicResponse.playabilityStatus.status != "UNPLAYABLE") return musicResponse
+        val webResponse =
+            runCatching {
+                ytMusic.player(WEB, videoId, playlistId, cpn, signatureTimestamp = signatureTimestamp).body<PlayerResponse>()
+            }.onFailure {
+                Logger.w(TAG, "YouTube web player request failed for $videoId: ${it.message}")
+            }.getOrNull()
+        Logger.w(
+            TAG,
+            "YouTube Music refused $videoId as UNPLAYABLE; YouTube web answered " +
+                "${webResponse?.playabilityStatus?.status} (${webResponse?.playabilityStatus?.reason})",
+        )
+        return if (webResponse?.playabilityStatus?.status == "OK") webResponse else musicResponse
+    }
+
     fun isManifestUrl(url: String): Boolean = url.contains(".m3u8") || url.contains(".mpd") || url.contains("manifest")
 
     /**
@@ -1641,24 +1670,18 @@ class YouTube {
                     }.joinToString("")
 
             var decodedSigResponse: PlayerResponse? = null
+            val signatureTimestamp =
+                run {
+                    val today = Clock.System.todayIn(TimeZone.UTC)
+                    val epoch =
+                        Instant
+                            .fromEpochSeconds(0)
+                            .toLocalDateTime(TimeZone.UTC)
+                            .date
+                    epoch.daysUntil(today)
+                }
             val tempRes =
-                ytMusic
-                    .player(
-                        WEB_REMIX,
-                        videoId,
-                        playlistId,
-                        cpn,
-                        signatureTimestamp =
-                            run {
-                                val today = Clock.System.todayIn(TimeZone.UTC)
-                                val epoch =
-                                    Instant
-                                        .fromEpochSeconds(0)
-                                        .toLocalDateTime(TimeZone.UTC)
-                                        .date
-                                epoch.daysUntil(today)
-                            },
-                    ).body<PlayerResponse>()
+                playerResponseWithWebFallback(videoId, playlistId, cpn, signatureTimestamp)
                     .let {
                         val fexp =
                             it.streamingData
