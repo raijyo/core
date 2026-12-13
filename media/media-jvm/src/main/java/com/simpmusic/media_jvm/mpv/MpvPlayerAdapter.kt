@@ -230,6 +230,10 @@ class MpvPlayerAdapter(
     /** See MediaPlayerInterface.crossfadeSuppressed — set while in a Listen Together room. */
     override var crossfadeSuppressed: Boolean = false
 
+    /** See MediaPlayerInterface.crossfadeHeldBySleepTimer. */
+    @Volatile
+    override var crossfadeHeldBySleepTimer: Boolean = false
+
     @Volatile
     private var crossfadeDurationMs = 5000
 
@@ -2043,6 +2047,7 @@ class MpvPlayerAdapter(
         val shouldCrossfade =
             crossfadeEnabled &&
                 !crossfadeSuppressed &&
+                !crossfadeHeldBySleepTimer &&
                 // Repeat One loops this track through the branch below instead of fading into the next.
                 internalRepeatMode != PlayerConstants.REPEAT_MODE_ONE &&
                 hasNextMediaItem() &&
@@ -2192,6 +2197,8 @@ class MpvPlayerAdapter(
                     // screen (the "black video until next/prev" bug).
                     localCurrentMediaItemIndex = nextIndex
                     unpinCurrent()
+                    // The incoming track's length, 0 until mpv knows it; the outgoing one must not stand in for it.
+                    cachedDuration = nextPlayer.length.coerceAtLeast(0L)
                     _currentVideoFrames.value = nextPlayer.videoFrames
                     notifyListeners {
                         onMediaItemTransition(
@@ -3024,6 +3031,7 @@ class MpvPlayerAdapter(
                             // crossfade during queue restore.
                             if (crossfadeEnabled &&
                                 !crossfadeSuppressed &&
+                                !crossfadeHeldBySleepTimer &&
                                 internalRepeatMode != PlayerConstants.REPEAT_MODE_ONE &&
                                 !isCrossfading &&
                                 internalPlayWhenReady &&
