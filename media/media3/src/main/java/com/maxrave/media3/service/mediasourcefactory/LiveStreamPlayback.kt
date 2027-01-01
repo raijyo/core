@@ -1,3 +1,22 @@
+/*
+ * SimpMusic - https://github.com/maxrave-dev/SimpMusic
+ * Copyright (C) 2023-present maxrave-dev and contributors
+ *
+ * Licensed under the GNU General Public License v3.0 with additional terms
+ * under section 7 (see the LICENSE file). In short:
+ * - Do not use this code in closed-source or non-GPL software. Any software
+ *   that includes it and is distributed must be released, with its full
+ *   source code, under the GPL v3.
+ * - Keep this notice intact and show "Based on SimpMusic by maxrave-dev"
+ *   in the app's About or Credits screen.
+ * - Give modified versions a different name, application ID and icon, and do
+ *   not use the SimpMusic name or logo.
+ * - Do not use this code to train, fine-tune or evaluate AI models.
+ *
+ * Violations will be reported, including DMCA takedown notices to the
+ * hosting service or app store.
+ */
+
 package com.maxrave.media3.service.mediasourcefactory
 
 import android.net.Uri
@@ -34,6 +53,32 @@ internal fun Throwable.isLiveStreamDetected(): Boolean =
     generateSequence(this) { it.cause }.take(8).any { it is LiveStreamDetectedException }
 
 /**
+ * Thrown by the progressive stream resolver when YouTube refused every extractor because the video
+ * is age-restricted (see [com.maxrave.domain.data.player.AgeRestrictedRegistry]). The player skips
+ * such a track instead of retrying it.
+ */
+class AgeRestrictedVideoException(
+    val videoId: String,
+) : IOException("$videoId is age-restricted and cannot be streamed")
+
+/** Whether this error, or anything that led to it, is an [AgeRestrictedVideoException]. */
+internal fun Throwable.isAgeRestricted(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any { it is AgeRestrictedVideoException }
+
+/**
+ * Thrown by the progressive stream resolver when YouTube's player answered UNPLAYABLE or ERROR for the
+ * video (see [com.maxrave.domain.data.player.UnplayableVideoRegistry]). Like an age-restricted video,
+ * the player skips such a track instead of retrying it.
+ */
+class UnplayableVideoException(
+    val videoId: String,
+) : IOException("$videoId was refused by YouTube's player and cannot be streamed")
+
+/** Whether this error, or anything that led to it, is an [UnplayableVideoException]. */
+internal fun Throwable.isUnplayableVideo(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any { it is UnplayableVideoException }
+
+/**
  * The default retry policy, except that a [LiveStreamDetectedException] is never retried. Retrying
  * cannot succeed — the resolver throws it again at once — and the default backs off for several
  * seconds before giving up, which the listener would sit through in silence before the stream starts.
@@ -41,7 +86,13 @@ internal fun Throwable.isLiveStreamDetected(): Boolean =
 @UnstableApi
 internal class LiveStreamAwareLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-        if (loadErrorInfo.exception.isLiveStreamDetected()) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+        if (loadErrorInfo.exception.isLiveStreamDetected() || loadErrorInfo.exception.isAgeRestricted() ||
+            loadErrorInfo.exception.isUnplayableVideo()
+        ) {
+            C.TIME_UNSET
+        } else {
+            super.getRetryDelayMsFor(loadErrorInfo)
+        }
 }
 
 /**

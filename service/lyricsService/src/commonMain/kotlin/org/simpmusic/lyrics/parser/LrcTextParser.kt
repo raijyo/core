@@ -1,3 +1,22 @@
+/*
+ * SimpMusic - https://github.com/maxrave-dev/SimpMusic
+ * Copyright (C) 2023-present maxrave-dev and contributors
+ *
+ * Licensed under the GNU General Public License v3.0 with additional terms
+ * under section 7 (see the LICENSE file). In short:
+ * - Do not use this code in closed-source or non-GPL software. Any software
+ *   that includes it and is distributed must be released, with its full
+ *   source code, under the GPL v3.
+ * - Keep this notice intact and show "Based on SimpMusic by maxrave-dev"
+ *   in the app's About or Credits screen.
+ * - Give modified versions a different name, application ID and icon, and do
+ *   not use the SimpMusic name or logo.
+ * - Do not use this code to train, fine-tune or evaluate AI models.
+ *
+ * Violations will be reported, including DMCA takedown notices to the
+ * hosting service or app store.
+ */
+
 package org.simpmusic.lyrics.parser
 
 import com.maxrave.domain.extension.decodeHtmlEntities
@@ -120,11 +139,12 @@ fun parseRichSyncLyrics(data: String): Lyrics {
 }
 
 /**
- * Parse TTML (Timed Text Markup Language) lyrics from BetterLyrics.
+ * Parse TTML (Timed Text Markup Language) lyrics from BetterLyrics and lrc.red.
  * Supports both line-synced and word-by-word synced lyrics.
  *
  * TTML format: `<p begin="M:SS.mmm" end="M:SS.mmm">` contains `<span begin="..." end="...">word</span>`
- * If spans with timing exist → word-by-word (RICH_SYNCED)
+ * If spans with timing exist → word-by-word (RICH_SYNCED). Spans with nothing between them are the
+ * syllables of one word and are joined, see [toRichSyncWords].
  * If no spans → line-synced (LINE_SYNCED)
  */
 fun parseTtmlLyrics(data: String): Lyrics {
@@ -146,16 +166,13 @@ fun parseTtmlLyrics(data: String): Lyrics {
         if (spans.isNotEmpty()) {
             hasWordTiming = true
             // Build word-by-word content with <MM:SS.mm> timing format for rich sync
-            val wordParts = StringBuilder()
-            for (span in spans) {
-                val spanBegin = parseTtmlTime(span.groupValues[1])
-                val word = span.groupValues[3].trim()
-                if (word.isNotEmpty()) {
-                    val beginFormatted = formatMsToLrc(spanBegin)
-                    wordParts.append("<$beginFormatted>$word ")
-                }
-            }
-            val words = wordParts.toString().trimEnd()
+            val words =
+                spans
+                    .mapIndexed { index, span ->
+                        val next = spans.getOrNull(index + 1)
+                        val joined = next != null && next.range.first == span.range.last + 1
+                        TimedPiece(parseTtmlTime(span.groupValues[1]), span.groupValues[3] + if (joined) "" else " ")
+                    }.toRichSyncWords()
             if (words.isNotBlank()) {
                 linesLyrics.add(
                     Lyrics.LyricsX.Line(
@@ -233,7 +250,7 @@ private fun parseMillisPart(part: String?): Long {
     }
 }
 
-private fun formatMsToLrc(ms: Long): String {
+internal fun formatMsToLrc(ms: Long): String {
     val minutes = ms / 60_000L
     val seconds = (ms % 60_000L) / 1000L
     val centis = (ms % 1000L) / 10L
