@@ -1,7 +1,27 @@
+/*
+ * SimpMusic - https://github.com/maxrave-dev/SimpMusic
+ * Copyright (C) 2023-present maxrave-dev and contributors
+ *
+ * Licensed under the GNU General Public License v3.0 with additional terms
+ * under section 7 (see the LICENSE file). In short:
+ * - Do not use this code in closed-source or non-GPL software. Any software
+ *   that includes it and is distributed must be released, with its full
+ *   source code, under the GPL v3.
+ * - Keep this notice intact and show "Based on SimpMusic by maxrave-dev"
+ *   in the app's About or Credits screen.
+ * - Give modified versions a different name, application ID and icon, and do
+ *   not use the SimpMusic name or logo.
+ * - Do not use this code to train, fine-tune or evaluate AI models.
+ *
+ * Violations will be reported, including DMCA takedown notices to the
+ * hosting service or app store.
+ */
+
 package com.maxrave.kotlinytmusicscraper.extractor
 
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
+import com.maxrave.domain.data.player.AgeRestrictedRegistry
 import com.maxrave.kotlinytmusicscraper.models.SongItem
 import com.maxrave.kotlinytmusicscraper.models.response.DownloadProgress
 import com.maxrave.logger.Logger
@@ -48,7 +68,11 @@ actual class Extractor {
         // throws, and the getter is package-private so its state cannot be read from here. Setting
         // it again turns "disabled forever" into "skipped for one track".
         YoutubeApiDecoder.setLocalDecoder(faradayDecoder)
+        AgeRestrictedRegistry.record(videoId, false)
         pipePipeStreams(videoId, LOCAL_TIER)?.let { return it }
+        // YouTube's age gate answers every tier the same way, since none of them sends the
+        // session; asking the other two only adds seconds of silence before the track is skipped.
+        if (AgeRestrictedRegistry.isAgeRestricted(videoId)) return emptyList()
 
         // Tier 2 — same extractor with no local decoder at all, so every challenge is solved at
         // api.pipepipe.dev. This is the tier a 403 from tier 1 must reach.
@@ -135,6 +159,7 @@ actual class Extractor {
             return pipeResult
         } catch (e: Throwable) {
             Logger.w(TAG, "PipePipe[$tier] extractor failed for $videoId: ${e.message}")
+            if (AgeRestrictedRegistry.isAgeGateMessage(e.message)) AgeRestrictedRegistry.record(videoId, true)
             return null
         }
     }
@@ -153,6 +178,7 @@ actual class Extractor {
                 }
         }.onFailure {
             Logger.w(TAG, "BravePipe extractor failed for $videoId: ${it.message}")
+            if (AgeRestrictedRegistry.isAgeGateMessage(it.message)) AgeRestrictedRegistry.record(videoId, true)
         }.getOrElse { emptyList() }
 
     actual fun mergeAudioVideoDownload(filePath: String): DownloadProgress {
